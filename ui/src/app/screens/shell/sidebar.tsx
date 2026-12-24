@@ -16,7 +16,15 @@ import {
 } from "solid-js";
 import type { SessionSummary } from "../../../core/host/session_listing";
 import type { MachineRuntime } from "../../../core/session/machine_runtime";
-import { useMachines, useSessionPins, useSessionReads, useSessions, useSettings, useShell } from "../../app_state";
+import {
+  useMachines,
+  useSessionPins,
+  useSessionReads,
+  useSessions,
+  useSessionTerminals,
+  useSettings,
+  useShell,
+} from "../../app_state";
 import { currentLocale, t } from "../../i18n/i18n";
 import type { Machine } from "../../models/machine";
 import { preloadAfterBoot } from "../../preload";
@@ -53,8 +61,13 @@ import {
   projectIdle,
   type SessionRowData,
   type SidebarEntry,
+  relativeTime,
   sidebarEntries,
+  sidebarEntryAll,
+  sidebarEntryBranchCount,
+  sidebarEntryCwd,
   sidebarEntryPath,
+  sidebarEntrySessionId,
   sidebarEntryTitle,
   sidebarMachineHome,
   type SidebarRowData,
@@ -97,6 +110,7 @@ export function Sidebar(props: SidebarProps) {
   const shell = useShell();
   const machines = useMachines();
   const sessions = useSessions();
+  const terminals = useSessionTerminals();
   const settings = useSettings();
   const pins = useSessionPins();
   const reads = useSessionReads();
@@ -104,10 +118,6 @@ export function Sidebar(props: SidebarProps) {
   const [query, setQuery] = createSignal("");
   /** Machines the user expanded or collapsed. The others follow `isExpanded`'s start. */
   const [expanded, setExpanded] = createSignal<ReadonlyMap<string, boolean>>(new Map());
-  /** Session files being opened from their rows. */
-  const [opening, setOpening] = createSignal<ReadonlySet<string>>(new Set());
-  /** Projects (`placeKey`) whose new session button started a session that is still launching. */
-  const [starting, setStarting] = createSignal<ReadonlySet<string>>(new Set());
   /** Session lists (`placeKey`) shown whole. */
   const [showAll, setShowAll] = createSignal<ReadonlySet<string>>(new Set());
   /** Machines whose idle projects the user asked to see. */
@@ -269,49 +279,77 @@ export function Sidebar(props: SidebarProps) {
 
   async function openEntry(machine: Machine, entry: SidebarEntry) {
     const path = sidebarEntryPath(entry);
-    if (path !== undefined) setOpening((before) => new Set(before).add(path));
-    try {
-      await showSession(sessions, shell, machine, {
-        runId: entry.session?.runId,
-        sessionPath: path,
-        chooseModel: async (chosen, missing) => (await modelPicker()).resumeModelChooser(sessions)(chosen, missing),
-      });
-    } catch (error) {
-      showSnackBar(t.sessions.openFailed({ error: describeConnectError(error) }));
-    } finally {
-      if (path !== undefined) {
-        setOpening((before) => {
-          const next = new Set(before);
-          next.delete(path);
-          return next;
+    if (path === undefined || settings.get(Prefs.sessionView) === "chat") {
+      // Chat mode, and a live RPC session whose file omp has not written yet.
+      try {
+        await showSession(sessions, shell, machine, {
+          runId: entry.session?.runId,
+          sessionPath: path,
+          chooseModel: async (chosen, missing) => (await modelPicker()).resumeModelChooser(sessions)(chosen, missing),
         });
+      } catch (error) {
+        showSnackBar(t.sessions.openFailed({ error: describeConnectError(error) }));
       }
+      return;
+    }
+    try {
+      const opened = await terminals.openResume(machine, {
+        path,
+        cwd: sidebarEntryCwd(entry),
+        title: sidebarEntryTitle(entry),
+      });
+      if (opened === undefined) return;
+      shell.select({ kind: "TerminalSelection", machineId: machine.id, key: opened.key, title: opened.title });
+    } catch (error) {
+      showSnackBar(t.sessions.openFailed({ error: String(error) }));
     }
   }
 
-  /**
-   * A project row's new session: straight into `cwd` on omp's default model; the new session dialog is for sessions
-   * whose place is not given yet.
-   */
+  /** A project row's new session: a fresh omp TUI under the agent in `cwd`, or the chat session in chat mode. */
   async function newSession(machine: Machine, cwd: string) {
-    const key = placeKey(machine.id, cwd);
-    setStarting((before) => new Set(before).add(key));
     try {
-      await openAndShow(sessions, shell, () => sessions.open(machine, { kind: "NewSession", cwd }));
+      if (settings.get(Prefs.sessionView) === "chat") {
+        await openAndShow(sessions, shell, () => sessions.open(machine, { kind: "NewSession", cwd }));
+        return;
+      }
+      const opened = await terminals.openNew(machine, { cwd: cwd === "" ? undefined : cwd });
+      if (opened === undefined) return;
+      shell.select({ kind: "TerminalSelection", machineId: machine.id, key: opened.key, title: opened.title });
     } catch (error) {
       showSnackBar(t.sessions.openFailed({ error: describeConnectError(error) }));
-    } finally {
-      setStarting((before) => {
-        const next = new Set(before);
-        next.delete(key);
-        return next;
-      });
     }
   }
 
-  /** A session row's context menu: pin or unpin it, mark it read. */
+  /** The branch chooser of a grouped session: newest first, with the time each one last changed. */
+  async function branchMenu(machine: Machine, entry: SidebarEntry, point: MenuPoint) {
+    const branches = sidebarEntryAll(entry);
+    if (branches.length <= 1) return;
+    const nowMs = Date.now();
+    const chosen = await showMenu<number>({
+      anchor: point,
+      items: branches.map((branch, index) => {
+        const modifiedMs = branch.summary?.modifiedMs;
+        const shortId = sidebarEntrySessionId(branch)?.slice(0, 8);
+        const detail = [
+          modifiedMs === undefined ? undefined : relativeTime(modifiedMs, nowMs),
+          shortId,
+        ].filter((part): part is string => part !== undefined && part !== "");
+        return {
+          value: index,
+          label: sidebarEntryTitle(branch),
+          ...(detail.length === 0 ? {} : { detail: detail.join(" · ") }),
+        };
+      }),
+    });
+    if (chosen === undefined) return;
+    const branch = branches[chosen];
+    if (branch !== undefined) await openEntry(machine, branch);
+  }
+
+  /** A session row's context menu: pin or unpin it, mark it read, or pick one of its branches. */
   async function sessionMenu(machine: Machine, entry: SidebarEntry, point: MenuPoint) {
     const pin = pinOf(machine.id, entry, Date.now());
+    const branchCount = sidebarEntryBranchCount(entry);
     const chosen = await showMenu({
       anchor: point,
       items: [
@@ -320,10 +358,17 @@ export function Sidebar(props: SidebarProps) {
           label: pin !== undefined && pins.isPinned(pin.machineId, pin.sessionId) ? t.sessions.unpin : t.sessions.pin,
           disabled: pin === undefined,
         },
+        {
+          value: "branches",
+          label: t.sessions.showBranches({ n: String(branchCount) }),
+          icon: Symbols.call_split,
+          disabled: branchCount <= 1,
+        },
         { value: "read", label: t.sessions.markRead, disabled: !entryUnread(reads, machine.id, entry) },
       ],
     });
     if (chosen === "pin" && pin !== undefined) void pins.toggle(pin);
+    if (chosen === "branches") await branchMenu(machine, entry, point);
     if (chosen === "read") markEntriesRead(reads, machine.id, [entry]);
   }
 
@@ -349,13 +394,10 @@ export function Sidebar(props: SidebarProps) {
       entry={row().entry}
       match={row().match}
       place={pinned ? row().machine.machine.name : undefined}
-      opening={(() => {
-        const path = sidebarEntryPath(row().entry);
-        return path !== undefined && opening().has(path);
-      })()}
       nowMs={tree().nowMs}
       onClick={() => void openEntry(row().machine.machine, row().entry)}
       onMenu={(point) => void sessionMenu(row().machine.machine, row().entry, point)}
+      onBranches={(point) => void branchMenu(row().machine.machine, row().entry, point)}
     />
   );
 
@@ -531,7 +573,6 @@ export function Sidebar(props: SidebarProps) {
                                   !data().collapsed,
                                 )
                         }
-                        starting={starting().has(placeKey(data().machine.machine.id, data().cwd))}
                         onNewSession={
                           data().machine.status.kind === "MachineOnline"
                             ? () => void newSession(data().machine.machine, data().cwd)

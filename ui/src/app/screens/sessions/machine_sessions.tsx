@@ -30,6 +30,9 @@ import {
   sessionRowMark,
   sessionRowStates,
   sessionStatusWords,
+  sidebarEntryAll,
+  sidebarEntryBranchCount,
+  sidebarEntryPath,
   sidebarEntryTitle,
   type TextRange,
 } from "../shell/sidebar_tree";
@@ -277,8 +280,6 @@ export function ProjectRow(props: {
   readonly onToggle?: () => void;
   /** Starts a session in `cwd` right away, without the new session dialog. */
   readonly onNewSession?: () => void;
-  /** A session `onNewSession` started is still launching: the activity mark takes the new session button's place. */
-  readonly starting?: boolean;
   /** Opens the row's context menu at a point in viewport px. */
   readonly onMenu: (point: MenuPoint) => void;
   /** The search match in the shown path. */
@@ -303,22 +304,13 @@ export function ProjectRow(props: {
       <Show when={props.collapsed}>
         <ProjectMark entries={props.entries} />
       </Show>
-      <Show
-        when={props.starting}
-        fallback={
-          <Show when={props.onNewSession !== undefined && props.cwd !== ""}>
-            <RowButton
-              class={hoverClass()}
-              icon={Symbols.add}
-              tooltip={t.sessions.newSessionHere}
-              onClick={props.onNewSession}
-            />
-          </Show>
-        }
-      >
-        <span class="machine-sessions-busy">
-          <ActivityMark size={iconSize} color="var(--running)" />
-        </span>
+      <Show when={props.onNewSession !== undefined && props.cwd !== ""}>
+        <RowButton
+          class={hoverClass()}
+          icon={Symbols.add}
+          tooltip={t.sessions.newSessionHere}
+          onClick={props.onNewSession}
+        />
       </Show>
     </ListRow>
   );
@@ -370,13 +362,19 @@ function liveStatus(session: Accessor<LiveSession>): Accessor<SessionStatus> {
 /** A collapsed project's mark: the session row's mark of the first status any of `entries` has (`projectStatus`). */
 function ProjectMark(props: { readonly entries: readonly SidebarEntry[] }) {
   const live = mapArray(
-    () => props.entries.flatMap((entry) => (entry.session === undefined ? [] : [entry.session])),
+    () =>
+      props.entries.flatMap((entry) =>
+        sidebarEntryAll(entry).flatMap((branch) => (branch.session === undefined ? [] : [branch.session])),
+      ),
     (session) => liveStatus(() => session),
   );
   const status = createMemo(() => {
     const statuses = live().map((status) => status());
-    const runningElsewhere = props.entries.some(
-      (entry) => entry.session === undefined && entry.summary !== undefined && sessionSummaryRunning(entry.summary),
+    const runningElsewhere = props.entries.some((entry) =>
+      sidebarEntryAll(entry).some(
+        (branch) =>
+          branch.session === undefined && branch.summary !== undefined && sessionSummaryRunning(branch.summary),
+      ),
     );
     if (runningElsewhere) statuses.push("runningOnMachine");
     return projectStatus(statuses);
@@ -425,11 +423,12 @@ function StatusMark(props: { readonly mark: SessionStatus | "unread"; readonly w
 export function SessionTile(props: {
   readonly machineId: string;
   readonly entry: SidebarEntry;
-  readonly opening: boolean;
   /** The time the row's relative time counts from, epoch ms. */
   readonly nowMs: number;
   readonly onClick: () => void;
   readonly onMenu?: (point: MenuPoint) => void;
+  /** Opens the branch chooser for a grouped session. */
+  readonly onBranches?: (point: MenuPoint) => void;
   /** The machine's name, on a row away from its machine's (a pinned session). */
   readonly place?: string;
   /** The search match in the title. */
@@ -439,21 +438,33 @@ export function SessionTile(props: {
   const shell = useShell();
   const reads = useSessionReads();
   const selected = () => {
-    const session = props.entry.session;
-    return session !== undefined && sessions.active() === session && shell.selection().kind === "SessionSelection";
+    const selection = shell.selection();
+    if (selection.kind === "TerminalSelection") {
+      return sidebarEntryAll(props.entry).some((branch) => {
+        const path = sidebarEntryPath(branch);
+        return path !== undefined && selection.machineId === props.machineId && selection.key === path;
+      });
+    }
+    const active = sessions.active();
+    return (
+      selection.kind === "SessionSelection" &&
+      sidebarEntryAll(props.entry).some((branch) => branch.session !== undefined && branch.session === active)
+    );
   };
   const row = (title: Accessor<string>, status: Accessor<SessionStatus>) => (
     <SessionRow
       title={title()}
       match={props.match}
-      status={props.opening ? "opening" : status()}
+      status={status()}
       unread={entryUnread(reads, props.machineId, props.entry) && !selected()}
       modifiedMs={props.entry.summary?.modifiedMs}
       nowMs={props.nowMs}
       selected={selected()}
       place={props.place}
-      onClick={props.opening ? undefined : props.onClick}
+      branchCount={sidebarEntryBranchCount(props.entry)}
+      onClick={props.onClick}
       onMenu={props.onMenu}
+      onBranches={props.onBranches}
     />
   );
   return (
@@ -463,8 +474,10 @@ export function SessionTile(props: {
       fallback={row(
         () => sidebarEntryTitle(props.entry),
         () => {
-          const summary = props.entry.summary;
-          return summary !== undefined && sessionSummaryRunning(summary) ? "runningOnMachine" : "none";
+          const running = sidebarEntryAll(props.entry).some(
+            (branch) => branch.summary !== undefined && sessionSummaryRunning(branch.summary),
+          );
+          return running ? "runningOnMachine" : "none";
         },
       )}
     >
@@ -496,6 +509,10 @@ export function SessionRow(props: {
   readonly selected: boolean;
   readonly onClick?: () => void;
   readonly onMenu?: (point: MenuPoint) => void;
+  /** Opens the branch chooser when the session has branches. */
+  readonly onBranches?: (point: MenuPoint) => void;
+  /** How many session files this row's branch group holds, itself included. */
+  readonly branchCount?: number;
   /** The machine's name, on a row away from its machine's. */
   readonly place?: string;
   /** The search match in `title`, on a grey tone. */
@@ -519,6 +536,22 @@ export function SessionRow(props: {
       >
         <MatchText text={props.title} match={props.match} />
       </span>
+      <Show when={(props.branchCount ?? 1) > 1}>
+        <button
+          type="button"
+          class="machine-sessions-branches"
+          title={t.sessions.branches({ n: String(props.branchCount ?? 1) })}
+          aria-label={t.sessions.branches({ n: String(props.branchCount ?? 1) })}
+          onClick={(event) => {
+            event.stopPropagation();
+            const rect = event.currentTarget.getBoundingClientRect();
+            props.onBranches?.({ x: rect.left, y: rect.bottom });
+          }}
+        >
+          <Icon icon={Symbols.call_split} size={12} />
+          <span>{props.branchCount}</span>
+        </button>
+      </Show>
       <Show when={props.place}>{(place) => <span class="machine-sessions-place">{place()}</span>}</Show>
       <Show when={props.modifiedMs}>
         {(modified) => <span class="machine-sessions-time">{relativeTime(modified(), props.nowMs)}</span>}

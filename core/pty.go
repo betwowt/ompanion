@@ -13,20 +13,12 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"ompanion.app/core/internal/pty"
 )
 
 // localPTY is a process on a local pseudo-terminal: creack/pty on Unix, ConPTY on Windows.
-type localPTY interface {
-	io.Reader
-	io.Writer
-	// closeInput ends the input the way a terminal user does.
-	closeInput() error
-	resize(cols, rows int) error
-	kill() error
-	// wait waits for the process and lets pending reads end.
-	wait() ending
-	release() error
-}
+type localPTY = pty.PTY
 
 type ptyParams struct {
 	Machine  string            `json:"machine"`
@@ -89,14 +81,14 @@ func (c *Core) ptyOpen(params json.RawMessage) (any, func(), error) {
 		}
 	}
 	argv, env, dir = hostStart(argv, env, dir, true)
-	t, err := startPTY(argv, cmdLine, environ(env), dir, p.Cols, p.Rows)
+	t, err := pty.Start(argv, cmdLine, environ(env), dir, p.Cols, p.Rows)
 	if err != nil {
 		return nil, nil, err
 	}
 	s := c.newStream(binary)
 	s.stdin = ptyInput{t}
-	s.kill = t.kill
-	s.resize = t.resize
+	s.kill = t.Kill
+	s.resize = t.Resize
 	c.register(s)
 	out := c.output(s, "stdout")
 	return map[string]string{"stream": s.id}, func() {
@@ -104,15 +96,15 @@ func (c *Core) ptyOpen(params json.RawMessage) (any, func(), error) {
 		read := make(chan error, 1)
 		go func() {
 			_, err := io.Copy(out, t)
-			if ptyEnded(err) {
+			if pty.Ended(err) {
 				err = nil
 			}
 			read <- err
 		}()
-		end := t.wait()
+		ended := t.Wait()
 		readErr := <-read
 		out.flush()
-		end.err = errors.Join(end.err, readErr, t.release())
+		end := ending{code: ended.Code, signal: ended.Signal, err: errors.Join(ended.Err, readErr, t.Release())}
 		c.exit(s, end)
 	}, nil
 }
@@ -121,7 +113,7 @@ func (c *Core) ptyOpen(params json.RawMessage) (any, func(), error) {
 type ptyInput struct{ t localPTY }
 
 func (i ptyInput) Write(p []byte) (int, error) { return i.t.Write(p) }
-func (i ptyInput) Close() error                { return i.t.closeInput() }
+func (i ptyInput) Close() error                { return i.t.CloseInput() }
 
 // defaultShell is the user's login shell, as terminal apps start it (a GUI app's own PATH is minimal): env's SHELL
 // (terminalEnv), else the core's, when absolute; PowerShell on Windows.

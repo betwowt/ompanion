@@ -455,7 +455,11 @@
       "clear": "Leeren",
       "failed": "Terminal fehlgeschlagen: $error",
       "exited": "Die Shell wurde mit Code $code beendet.",
-      "exitedBySignal": "Die Shell wurde beendet."
+      "exitedBySignal": "Die Shell wurde beendet.",
+      "agentSessions": "Agent-Sitzungen",
+      "newAgentSession": "Neue omp-Sitzung",
+      "noAgentSessions": "Keine Agent-Sitzungen aktiv",
+      "agentsFailed": "Agent-Sitzungen konnten nicht geladen werden: $error"
     }
   },
   "sidebar": {
@@ -924,6 +928,11 @@
     "unpin": "Anheften aufheben",
     "markRead": "Als gelesen markieren",
     "newSession": "Neue Sitzung",
+    "viewTerminal": "Terminal",
+    "viewChat": "Chat",
+    "switchNoFile": "Diese Sitzung hat noch keine Datei auf dem Datenträger.",
+    "branches": "$n Zweige",
+    "showBranches": "Zweige anzeigen ($n)",
     "newSessionHere": "Neue Sitzung in diesem Verzeichnis",
     "newSessionOn": "Neue Sitzung auf $machine",
     "none": "Noch keine Sitzungen.",

@@ -21,6 +21,7 @@ import { showSnackBar } from "../../widgets/snackbar";
 import * as Symbols from "../../widgets/symbols";
 import { tooltip } from "../../widgets/tooltip";
 import { windowDragArea } from "../../window_chrome";
+import { SessionViewSwitch } from "../shell/session_view_switch";
 import { pinOf } from "../shell/sidebar_tree";
 import "./chat_header.css";
 import { abortRunWith, type MenuCommand, sessionMenuCommands, stopSession, togglePauseWith } from "./chat_header_actions";
@@ -139,6 +140,7 @@ export function ChatHeader(props: ChatHeaderProps) {
         </Match>
       </Switch>
       <SessionMenu session={props.session} />
+      <SessionViewSwitch />
       {props.trailing}
     </div>
   );

@@ -200,6 +200,27 @@
   color: var(--on-surface);
 }
 
+.machine-sessions-branches {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  font: var(--label-small);
+  letter-spacing: var(--label-small-tracking);
+  cursor: pointer;
+}
+
+.machine-sessions-branches:hover {
+  color: var(--on-surface);
+  background: var(--surface-container-high);
+}
+
 .machine-sessions-title-unread {
   font-weight: 700;
 }

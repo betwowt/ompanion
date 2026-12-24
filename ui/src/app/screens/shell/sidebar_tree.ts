@@ -21,6 +21,18 @@ export interface SidebarEntry {
   readonly session?: LiveSession;
   /** A pinned session's pin, whose stored path, directory and title stand in while the listing lacks the session. */
   readonly pin?: PinnedSessionRow;
+  /** Sessions branched from the same root (omp's `parentSession` links), this one excluded, newest first. */
+  readonly branches?: readonly SidebarEntry[];
+}
+
+/** `entry` and every session in its branch group, newest first. */
+export function sidebarEntryAll(entry: SidebarEntry): readonly SidebarEntry[] {
+  return entry.branches === undefined ? [entry] : [entry, ...entry.branches];
+}
+
+/** How many session files `entry` stands for, itself included. */
+export function sidebarEntryBranchCount(entry: SidebarEntry): number {
+  return 1 + (entry.branches?.length ?? 0);
 }
 
 export function sidebarEntryCwd(entry: SidebarEntry): string {
@@ -56,17 +68,19 @@ export function pinOf(machineId: string, entry: SidebarEntry, nowMs: number): Pi
   };
 }
 
-/** Whether `entry` on machine `machineId` has news the user has not seen: its open session's, else its file's. */
+/** Whether any session in `entry`'s branch group has news the user has not seen. */
 export function entryUnread(
   reads: Pick<SessionReads, "isLiveUnread" | "isListedUnread">,
   machineId: string,
   entry: SidebarEntry,
 ): boolean {
-  if (entry.session !== undefined) return reads.isLiveUnread(entry.session);
-  return entry.summary !== undefined && reads.isListedUnread(machineId, entry.summary);
+  return sidebarEntryAll(entry).some((branch) => {
+    if (branch.session !== undefined) return reads.isLiveUnread(branch.session);
+    return branch.summary !== undefined && reads.isListedUnread(machineId, branch.summary);
+  });
 }
 
-/** Marks `entries` on machine `machineId` read: their open sessions, and their files up to their listed times. */
+/** Marks the sessions of `entries` and their branches on machine `machineId` read. */
 export function markEntriesRead(
   reads: Pick<SessionReads, "markRead">,
   machineId: string,
@@ -75,8 +89,10 @@ export function markEntriesRead(
   const listed: SessionSummary[] = [];
   const live: LiveSession[] = [];
   for (const entry of entries) {
-    if (entry.summary !== undefined) listed.push(entry.summary);
-    if (entry.session !== undefined) live.push(entry.session);
+    for (const branch of sidebarEntryAll(entry)) {
+      if (branch.summary !== undefined) listed.push(branch.summary);
+      if (branch.session !== undefined) live.push(branch.session);
+    }
   }
   reads.markRead(machineId, { listed, live });
 }
@@ -111,7 +127,7 @@ export function sidebarEntries(
   listed: readonly SessionSummary[],
   open: readonly LiveSession[],
 ): readonly SidebarEntry[] {
-  if (open.length === 0) return listed.map((summary) => ({ summary }));
+  if (open.length === 0) return groupSessionBranches(listed.map((summary) => ({ summary })));
   const byPath = new Map<string, LiveSession>();
   for (const session of open) {
     const path = session.sessionPath;
@@ -129,7 +145,48 @@ export function sidebarEntries(
   if (matched.size < open.length) {
     entries.unshift(...open.filter((session) => !matched.has(session)).map((session) => ({ session })));
   }
-  return entries;
+  return groupSessionBranches(entries);
+}
+
+/**
+ * Collapses sessions that share a root through `parentSession` links (omp's session branches) into one entry: the
+ * newest session first, every other session of the group in `branches`. Entries without branch links stay alone.
+ */
+export function groupSessionBranches(entries: readonly SidebarEntry[]): readonly SidebarEntry[] {
+  if (entries.length <= 1) return entries;
+  const byId = new Map<string, SidebarEntry>();
+  for (const entry of entries) {
+    const id = sidebarEntrySessionId(entry);
+    if (id !== undefined && !byId.has(id)) byId.set(id, entry);
+  }
+  const rootKey = (entry: SidebarEntry): string => {
+    let current = entry;
+    const seen = new Set<string>();
+    while (true) {
+      const id = sidebarEntrySessionId(current);
+      if (id === undefined) return `path:${sidebarEntryPath(current) ?? ""}`;
+      if (seen.has(id)) return `id:${id}`;
+      seen.add(id);
+      const parent = current.summary?.parentSession;
+      if (parent === undefined || parent === "") return `id:${id}`;
+      const next = byId.get(parent);
+      if (next === undefined) return `id:${parent}`;
+      current = next;
+    }
+  };
+  const groups = new Map<string, SidebarEntry[]>();
+  for (const entry of entries) {
+    const key = rootKey(entry);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [entry]);
+    else group.push(entry);
+  }
+  const result: SidebarEntry[] = [];
+  for (const [representative, ...rest] of groups.values()) {
+    if (representative === undefined) continue;
+    result.push(rest.length === 0 ? representative : { ...representative, branches: rest });
+  }
+  return result;
 }
 
 /** Where a search matched in a row's text: `start` inclusive, `end` exclusive. */
@@ -265,7 +322,7 @@ export function projectIdle(
   entries: readonly SidebarEntry[],
   options: { readonly nowMs: number; readonly idleMs: number; readonly unread: (entry: SidebarEntry) => boolean },
 ): boolean {
-  return entries.every(
+  return entries.flatMap(sidebarEntryAll).every(
     (entry) =>
       entry.session === undefined &&
       entry.summary !== undefined &&
@@ -308,7 +365,7 @@ export function sidebarRows(
   const { collapsed, showAll, title } = options;
   const needle = (options.query ?? "").trim().toLowerCase();
   const rows: SidebarRowData[] = [];
-  const pinned = new Map<string, Set<string>>();
+      const pinned = new Map<string, Set<string>>();
   if (options.pins?.length) {
     const byId = new Map(machines.map((machine) => [machine.machine.id, machine]));
     for (const pin of options.pins) {
@@ -317,13 +374,31 @@ export function sidebarRows(
       let ids = pinned.get(pin.machineId);
       if (ids === undefined) pinned.set(pin.machineId, (ids = new Set()));
       ids.add(pin.sessionId);
-      const listed = machine.entries.find((entry) => sidebarEntrySessionId(entry) === pin.sessionId);
-      const entry = { summary: listed?.summary, session: listed?.session, pin };
-      const match = needle === "" ? undefined : find(title(entry), needle);
-      if (needle !== "" && match === undefined) continue;
+      let listed: SidebarEntry | undefined;
+      let member: SidebarEntry | undefined;
+      for (const candidate of machine.entries) {
+        const found = sidebarEntryAll(candidate).find((branch) => sidebarEntrySessionId(branch) === pin.sessionId);
+        if (found === undefined) continue;
+        listed = candidate;
+        member = found;
+        break;
+      }
+      const base = member ?? listed;
+      const branches =
+        listed?.branches === undefined
+          ? undefined
+          : [listed, ...listed.branches].filter((branch) => branch !== base);
+      const entry: SidebarEntry & { readonly pin: PinnedSessionRow } = {
+        summary: base?.summary,
+        session: base?.session,
+        pin,
+        ...(branches === undefined || branches.length === 0 ? {} : { branches }),
+      };
+      const found = needle === "" ? { hit: true, match: undefined } : findEntry(entry, needle, title);
+      if (!found.hit) continue;
       if (rows.length === 0) rows.push({ kind: "PinnedHeaderRowData" });
-      if (match === undefined) rows.push({ kind: "PinnedRowData", machine, entry });
-      else rows.push({ kind: "PinnedRowData", machine, entry, match });
+      if (found.match === undefined) rows.push({ kind: "PinnedRowData", machine, entry });
+      else rows.push({ kind: "PinnedRowData", machine, entry, match: found.match });
     }
     if (rows.length > 0) rows.push({ kind: "GapRowData", machineId: "#pinned" });
   }
@@ -338,9 +413,14 @@ export function sidebarRows(
     // Pinned sessions list on top, yet still keep their project from going idle.
     const pinnedByCwd = new Map<string, SidebarEntry[]>();
     for (const entry of machine.entries) {
-      const sessionId = pinnedIds && sidebarEntrySessionId(entry);
+      const isPinned =
+        pinnedIds !== undefined &&
+        sidebarEntryAll(entry).some((branch) => {
+          const sessionId = sidebarEntrySessionId(branch);
+          return sessionId !== undefined && pinnedIds.has(sessionId);
+        });
       const cwd = sidebarEntryCwd(entry);
-      const group = sessionId !== undefined && pinnedIds?.has(sessionId) ? pinnedByCwd : byCwd;
+      const group = isPinned ? pinnedByCwd : byCwd;
       if (group === byCwd && scratchDirs.includes(cwd)) {
         unfiled.push(entry);
       } else {
@@ -353,8 +433,15 @@ export function sidebarRows(
       const machineStart = rows.length;
       const home = sidebarMachineHome(machine);
       for (const entry of unfiled) {
-        const match = find(title(entry), needle);
-        if (match !== undefined) rows.push({ kind: "SessionRowData", machine, entry, match });
+        const found = findEntry(entry, needle, title);
+        if (found.hit) {
+          rows.push({
+            kind: "SessionRowData",
+            machine,
+            entry,
+            ...(found.match === undefined ? {} : { match: found.match }),
+          });
+        }
       }
       for (const [cwd, entries] of byCwd) {
         const path = shortPath(cwd, home);
@@ -362,13 +449,13 @@ export function sidebarRows(
         const projectMatches = pathMatch !== undefined || (path !== cwd && cwd.toLowerCase().includes(needle));
         const start = rows.length;
         for (const entry of entries) {
-          const match = find(title(entry), needle);
-          if (match === undefined && !projectMatches) continue;
+          const found = findEntry(entry, needle, title);
+          if (!found.hit && !projectMatches) continue;
           if (rows.length === start) {
             rows.push({ kind: "ProjectRowData", machine, cwd, entries, collapsed: false, match: pathMatch });
           }
-          if (match === undefined) rows.push({ kind: "SessionRowData", machine, entry });
-          else rows.push({ kind: "SessionRowData", machine, entry, match });
+          if (found.match === undefined) rows.push({ kind: "SessionRowData", machine, entry });
+          else rows.push({ kind: "SessionRowData", machine, entry, match: found.match });
         }
       }
       if (rows.length === machineStart) rows.pop();
@@ -417,7 +504,8 @@ function appendSessionRows(
   let hidden = 0;
   let index = 0;
   for (const entry of entries) {
-    if (!all && index >= shortListCount && entry.session === undefined) hidden++;
+    const hasOpen = sidebarEntryAll(entry).some((branch) => branch.session !== undefined);
+    if (!all && index >= shortListCount && !hasOpen) hidden++;
     else rows.push({ kind: "SessionRowData", machine, entry });
     index++;
   }
@@ -428,6 +516,18 @@ function appendSessionRows(
 function find(text: string, needle: string): TextRange | undefined {
   const start = text.toLowerCase().indexOf(needle);
   return start < 0 ? undefined : { start, end: start + needle.length };
+}
+
+/** Whether `entry` or any branch title matches `needle`, with the match range when the shown title does. */
+function findEntry(
+  entry: SidebarEntry,
+  needle: string,
+  title: (entry: SidebarEntry) => string,
+): { readonly hit: boolean; readonly match?: TextRange } {
+  const match = find(title(entry), needle);
+  if (match !== undefined) return { hit: true, match };
+  const hit = entry.branches?.some((branch) => find(title(branch), needle) !== undefined) ?? false;
+  return { hit };
 }
 
 const minuteMs = 60 * 1000;

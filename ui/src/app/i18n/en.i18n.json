@@ -434,7 +434,11 @@
       "clear": "Clear",
       "failed": "Terminal failed: $error",
       "exited": "The shell exited with code $code.",
-      "exitedBySignal": "The shell ended."
+      "exitedBySignal": "The shell ended.",
+      "agentSessions": "Agent sessions",
+      "newAgentSession": "New omp session",
+      "noAgentSessions": "No agent sessions running",
+      "agentsFailed": "Could not list agent sessions: $error"
     }
   },
   "sidebar": {
@@ -904,6 +908,11 @@
     "markRead": "Mark as read",
     "newSession": "New session",
     "newSessionHere": "New session in this directory",
+    "viewTerminal": "Terminal",
+    "viewChat": "Chat",
+    "switchNoFile": "This session has no file on disk yet.",
+    "branches": "$n branches",
+    "showBranches": "Show branches ($n)",
     "newSessionOn": "New session on $machine",
     "none": "No sessions yet.",
     "untitled": "New session",

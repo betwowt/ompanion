@@ -27,6 +27,8 @@ import {
   sessionRowStates,
   shortListCount,
   sidebarEntries,
+  sidebarEntryAll,
+  sidebarEntryBranchCount,
   sidebarEntryTitle,
   sidebarRowKey,
   sidebarRows,
@@ -507,6 +509,37 @@ describe("sidebarEntries", () => {
       ["b", "run-b"],
       ["c", undefined],
     ]);
+  });
+
+  test("groups parentSession chains under their newest branch and leaves unlinked sessions separate", () => {
+    const root = summary("m", app, "root");
+    const a = { ...summary("m", app, "a"), parentSession: "root" };
+    const b = { ...summary("m", app, "b"), parentSession: "a" };
+    const orphan = { ...summary("m", app, "orphan"), parentSession: "gone" };
+    const sibling = { ...summary("m", app, "sibling"), parentSession: "gone" };
+    const alone = summary("m", lib, "alone");
+    const entries = sidebarEntries([b, a, root, sibling, orphan, alone], []);
+    expect(entries.map((entry) => entry.summary?.id)).toEqual(["b", "sibling", "alone"]);
+    expect(entries.map(sidebarEntryBranchCount)).toEqual([3, 2, 1]);
+    expect(entries[0]?.summary?.firstMessage).toBe("b");
+    expect(sidebarEntryAll(entries[0]!).map((entry) => entry.summary?.id)).toEqual(["b", "a", "root"]);
+    expect(sidebarEntryAll(entries[1]!).map((entry) => entry.summary?.id)).toEqual(["sibling", "orphan"]);
+  });
+
+  test("unread and mark-read cover every branch of a group", () => {
+    const root = summary("m", app, "root");
+    const child = { ...summary("m", app, "child"), parentSession: "root" };
+    const [entry] = sidebarEntries([child, root], []);
+    const reads = {
+      isLiveUnread: () => false,
+      isListedUnread: (_machineId: string, file: SessionSummary) => file.id === "root",
+      markRead: (machineId: string, marked: { listed: SessionSummary[] }) => {
+        expect(machineId).toBe("m");
+        expect(marked.listed.map((file) => file.id)).toEqual(["child", "root"]);
+      },
+    };
+    expect(entryUnread(reads, "m", entry!)).toBe(true);
+    markEntriesRead(reads as never, "m", [entry!]);
   });
 });
 

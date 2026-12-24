@@ -1,0 +1,64 @@
+.terminal-tab-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* MaterialBanner with the theme's surfaceContainer, errorContainer for a failure; its actions under the text. */
+.terminal-tab-banner {
+  flex: none;
+  background: var(--surface-container);
+}
+
+.terminal-tab-banner-failed {
+  background: var(--error-container);
+}
+
+.terminal-tab-banner-message {
+  padding: 24px 16px 4px;
+  color: var(--on-surface);
+  font: var(--body-medium);
+  letter-spacing: var(--body-medium-tracking);
+}
+
+.terminal-tab-banner-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 8px;
+}
+
+.terminal-tab-screen {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #000000;
+}
+
+/* TerminalView's 6 px padding; xterm.js fits its grid to this box. */
+.terminal-tab-slot {
+  position: absolute;
+  inset: 6px;
+}
+
+.terminal-tab-slot .xterm {
+  height: 100%;
+}
+
+.terminal-tab-slot .xterm .xterm-viewport {
+  background-color: #000000;
+}
+
+.terminal-tab-slot .xterm .composition-view {
+  background: #000000;
+  color: #e5e5e5;
+}
+
+.terminal-tab-starting {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+}

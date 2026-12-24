@@ -1,7 +1,18 @@
 // lib/screens/shell/shell_screen.dart: the adaptive layout. Wide: sidebar, center pane, right dock (beside the center
 // from 1100 px, a drawer below). Narrow (under 600 px): the same screens stacked, one at a time, with back navigation.
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, lazy, lazyModule, Loading, onSettled, Show } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  lazyModule,
+  Loading,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
 import type { LiveSession } from "../../../core/session/live_session";
 import { useDock, useMachines, useSessions, useSettings, useShell } from "../../app_state";
 import { t } from "../../i18n/i18n";
@@ -10,7 +21,12 @@ import type { Machine } from "../../models/machine";
 import { type BackGesture, insets, isApple, onBack } from "../../platform";
 import { preloadAfterBoot } from "../../preload";
 import { Prefs } from "../../providers/settings_provider";
-import { homeSelection, type ShellSelection, shellSelectionEquals } from "../../providers/shell_provider";
+import {
+  homeSelection,
+  type ShellSelection,
+  shellSelectionEquals,
+  type TerminalSelection,
+} from "../../providers/shell_provider";
 import { BackButton, refreshDragRegions, trafficLightsInset, WindowAppBar, windowDragArea } from "../../window_chrome";
 import { IconButton, TextButton } from "../../widgets/button";
 import { dialogOpen } from "../../widgets/dialog";
@@ -28,12 +44,15 @@ import { Sidebar, type SidebarHandle } from "./sidebar";
 // Off the first frame (docs/research/web-ui/startup.md): these panes and dialogs load once the app has booted, or when
 // first shown.
 const ChatScreen = lazy(() => import("../chat/chat_screen").then((module) => ({ default: module.ChatScreen })));
+const SessionTerminalScreen = lazy(() =>
+  import("../terminal/session_terminal_screen").then((module) => ({ default: module.SessionTerminalScreen })),
+);
 const MachinePage = lazy(() => import("../machines/machine_page").then((module) => ({ default: module.MachinePage })));
 const SettingsPane = lazy(() => import("../settings/settings_pane").then((module) => ({ default: module.SettingsPane })));
 const UsagePane = lazy(() => import("../usage/usage_pane").then((module) => ({ default: module.UsagePane })));
 const chatHeader = lazyModule(() => import("../chat/chat_header"));
 const machineEditor = lazyModule(() => import("../machines/machine_editor"));
-preloadAfterBoot(ChatScreen.preload, MachinePage.preload, chatHeader, machineEditor);
+preloadAfterBoot(SessionTerminalScreen.preload, ChatScreen.preload, MachinePage.preload, chatHeader, machineEditor);
 
 export function ShellScreen() {
   const [width, setWidth] = createSignal(window.innerWidth);
@@ -73,7 +92,9 @@ function useShellShortcuts(actions: LayoutActions): void {
     const session = shownSession();
     if (session) return sessions.machineOf(session);
     const selection = shell.selection();
-    if (selection.kind === "MachineSelection") return machines.byId(selection.machineId);
+    if (selection.kind === "MachineSelection" || selection.kind === "TerminalSelection") {
+      return machines.byId(selection.machineId);
+    }
     return machines.machines()[0];
   };
   const handle = (intent: AppIntent): boolean => {
@@ -334,30 +355,35 @@ function CenterPane(props: {
     />
   );
   return (
-    <Show
-      when={shell.selection().kind !== "SessionSelection"}
-      fallback={
+    <Switch>
+      <Match when={shell.selection().kind === "SessionSelection"}>
         <Loading fallback={null}>
           <ChatScreen leading={sidebarButton()} trailing={panelsButton()} compact={props.compact} />
         </Loading>
-      }
-    >
-      <div class="shell-center-pane">
-        <div class="shell-center-header" ref={windowDragArea}>
-          {sidebarButton()}
-          <h1 class="shell-center-title">{selectionTitle(shell.selection(), machine())}</h1>
-          <Show when={machine()}>
-            {(shown) => (
-              <TextButton icon={Symbols.add_comment} onClick={() => void openNewSessionDialog(shown())}>
-                {t.sessions.newSession}
-              </TextButton>
-            )}
-          </Show>
-          {panelsButton()}
+      </Match>
+      <Match when={shell.selection().kind === "TerminalSelection"}>
+        <Loading fallback={null}>
+          <SessionTerminalScreen leading={sidebarButton()} trailing={panelsButton()} />
+        </Loading>
+      </Match>
+      <Match when={true}>
+        <div class="shell-center-pane">
+          <div class="shell-center-header" ref={windowDragArea}>
+            {sidebarButton()}
+            <h1 class="shell-center-title">{selectionTitle(shell.selection(), machine())}</h1>
+            <Show when={machine()}>
+              {(shown) => (
+                <TextButton icon={Symbols.add_comment} onClick={() => void openNewSessionDialog(shown())}>
+                  {t.sessions.newSession}
+                </TextButton>
+              )}
+            </Show>
+            {panelsButton()}
+          </div>
+          <div class="shell-center-body">{selectionBody(shell.selection(), machine())}</div>
         </div>
-        <div class="shell-center-body">{selectionBody(shell.selection(), machine())}</div>
-      </div>
-    </Show>
+      </Match>
+    </Switch>
   );
 }
 
@@ -365,6 +391,7 @@ function CenterPane(props: {
 type NarrowPage =
   | { readonly kind: "home" }
   | { readonly kind: "chat"; readonly session: LiveSession | undefined }
+  | { readonly kind: "terminal"; readonly selection: TerminalSelection }
   | { readonly kind: "selection"; readonly selection: ShellSelection }
   | { readonly kind: "panels" };
 
@@ -375,6 +402,7 @@ const narrowPageClass: Record<NarrowPage["kind"], string> = {
   // The pane's tone runs under the insets, so the pane is one surface from the window's edges (rule 10).
   home: "shell-narrow-page shell-narrow-home",
   chat: "shell-narrow-page shell-narrow-chat",
+  terminal: "shell-narrow-page shell-narrow-chat",
   selection: "shell-narrow-page",
   panels: "shell-narrow-page shell-narrow-panels",
 };
@@ -431,6 +459,11 @@ function NarrowShell() {
       const session = sessions.active();
       return previous?.kind === "chat" && previous.session === session ? previous : { kind: "chat", session };
     }
+    if (selection.kind === "TerminalSelection") {
+      return previous?.kind === "terminal" && shellSelectionEquals(previous.selection, selection)
+        ? previous
+        : { kind: "terminal", selection };
+    }
     return previous?.kind === "selection" && shellSelectionEquals(previous.selection, selection)
       ? previous
       : { kind: "selection", selection };
@@ -448,6 +481,12 @@ function NarrowShell() {
         return (
           <Loading fallback={null}>
             <ChatScreen compact session={shown.session} leading={backButton()} trailing={panelsButton()} />
+          </Loading>
+        );
+      case "terminal":
+        return (
+          <Loading fallback={null}>
+            <SessionTerminalScreen leading={backButton()} trailing={panelsButton()} />
           </Loading>
         );
       case "selection":
@@ -497,6 +536,8 @@ export function selectionTitle(selection: ShellSelection, machine: Machine | und
     case "HomeSelection":
     case "SessionSelection":
       return t.app.title;
+    case "TerminalSelection":
+      return selection.title;
     case "MachineSelection":
       return machine?.name ?? t.app.title;
     case "UsageSelection":
@@ -519,6 +560,7 @@ export function selectionBody(selection: ShellSelection, machine: Machine | unde
       );
     case "HomeSelection":
     case "SessionSelection":
+    case "TerminalSelection":
       return <HomePane />;
     case "UsageSelection":
       return (

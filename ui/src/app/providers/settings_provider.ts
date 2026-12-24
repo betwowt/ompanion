@@ -115,6 +115,10 @@ function projectCollapsedPrefix(machineId: string): string {
 export const idleProjectDays = ["off", "7", "30", "90"] as const;
 export type IdleProjectDays = (typeof idleProjectDays)[number];
 
+/** How a session opens: in the agent's terminal, or in the app's chat view. */
+export const sessionViewModes = ["terminal", "chat"] as const;
+export type SessionViewMode = (typeof sessionViewModes)[number];
+
 export const Prefs = {
   themeMode: enumPref<AppThemeMode>("theme_mode", "system", appThemeModes),
 
@@ -136,6 +140,9 @@ export const Prefs = {
 
   /** The file editor wraps long lines, so the dock's narrow pane and a phone show a whole line without scrolling. */
   editorWrapLines: boolPref("editor_wrap_lines", true),
+
+  /** Whether clicking a session opens the terminal or the chat view; switching the view on a session saves it here. */
+  sessionView: enumPref<SessionViewMode>("session_view", "terminal", sessionViewModes),
 
   /** The Files tab lists the names that start with a dot (`.git`, `.env`). */
   filesDotfiles: boolPref("files_dotfiles", true),

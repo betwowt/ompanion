@@ -18,6 +18,7 @@ import { MachineImages, machineImageCacheDir } from "./sessions/machine_images";
 import { SessionPins } from "./sessions/session_pins";
 import { SessionReads } from "./sessions/session_reads";
 import { SessionsProvider } from "./sessions/sessions_provider";
+import { SessionTerminals } from "./terminal/session_terminals";
 
 export interface AppState {
   readonly db: AppDatabase;
@@ -33,6 +34,7 @@ export interface AppState {
   readonly sessionReads: SessionReads;
   readonly sessionPins: SessionPins;
   readonly dock: DockController;
+  readonly sessionTerminals: SessionTerminals;
   /** The usage pane's reminders; undefined until {@link startNotifications} started them. */
   readonly usageReminders: Accessor<UsageReminders | undefined>;
   /**
@@ -78,6 +80,8 @@ export function createAppState(): AppState {
     if (active) sessions.checkLinks();
     else if (!isDesktop()) sessions.background();
   });
+  const dock = new DockController(machines);
+  const sessionTerminals = new SessionTerminals(sessions, dock);
   const [usageReminders, setUsageReminders] = createSignal<UsageReminders | undefined>(undefined);
   const [push, setPush] = createSignal<PushService | undefined>(undefined);
   return {
@@ -93,7 +97,8 @@ export function createAppState(): AppState {
     sessions,
     sessionReads: SessionReads.following(db, { sessions, shell, machines }),
     sessionPins: SessionPins.following(db, { sessions, machines }),
-    dock: new DockController(machines),
+    dock,
+    sessionTerminals,
     usageReminders,
     push,
     async startNotifications() {
@@ -162,6 +167,10 @@ export function useSessionPins(): SessionPins {
 
 export function useDock(): DockController {
   return useContext(AppStateContext).dock;
+}
+
+export function useSessionTerminals(): SessionTerminals {
+  return useContext(AppStateContext).sessionTerminals;
 }
 
 /** The usage reminders once they started; read it in JSX or an event handler. */

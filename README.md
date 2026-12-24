@@ -95,9 +95,9 @@ Or build it yourself: [Building from Source](#building-from-source).
 ### <img src="assets/readme_icons/dock.svg" height="20" alt="" align="center" /> Dock
 - Agent Hub: subagent roster with progress, tokens and cost, each agent's transcript, and steer, kill and revive
 - Todos by phase
-- Session tree
+- Session tree, with omp branch sessions grouped under their newest branch and a branch chooser
 - Files: browse, create, rename and delete, with dotfiles shown or hidden; an editor with find and replace; Markdown files open as a preview with front matter, relative links and images; git status and diffs against HEAD
-- Terminal tabs on the machine, over SSH or locally[^desktop]
+- Sessions open directly in a terminal by default, with a Terminal/Chat switch for the original chat view: clicking a session resumes its omp TUI through `ompanion-agent` on the machine, and the same process can be attached from this device or another over SSH; Terminal tabs on the machine, over SSH or locally, also work without it[^desktop] ([docs/contracts/agent.md](docs/contracts/agent.md))
 
 ### <img src="assets/readme_icons/configuration.svg" height="20" alt="" align="center" /> Configuration
 - Settings from omp's own schema, global or per project, with search and where each value comes from
@@ -160,6 +160,7 @@ Every shell bundles `ui/dist`, so the page is built first. The page imports the 
 | Linux packages | `shells/linux/flatpak/build-flatpak.sh` on Linux, after `build.sh` for that machine's architecture | `build/ompanion-linux-<x64\|arm64>.flatpak`, `.zip` |
 | Windows | `shells/windows/build.sh [x64] [arm64]` (Docker, llvm-mingw) | `build/windows-<arch>/` |
 | Windows packages | `shells/windows/msix/build-msix.ps1` on Windows, after `build.sh x64 [arm64]` | `build/windows-package/ompanion-windows.msixbundle` (unsigned, for the Store), `ompanion-windows-x64.zip` |
+| Agent (optional, per host) | `(cd core && go build -o ../build/ompanion-agent ./cmd/ompanion-agent)` (`GOOS`/`GOARCH` for another host); copy it to `~/.ompanion/bin/ompanion-agent` on the host or leave it on `PATH` | `build/ompanion-agent` (`.exe` on Windows) |
 
 <details>
 <summary>Dev machine</summary>

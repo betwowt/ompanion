@@ -1,0 +1,34 @@
+.session-terminal-screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.session-terminal-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--title-bar-height);
+  padding: 0 4px;
+}
+
+.session-terminal-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0 var(--gap);
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--title-small);
+  letter-spacing: var(--title-small-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.session-terminal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}

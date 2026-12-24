@@ -24,7 +24,7 @@ unless dated or marked [INFERENCE].
 | `app.md` | how the app is organised: the page, its conventions, the Flutter data import |
 | `parity.md` | the parity contract: every omp feature, its route, its surface, its milestone |
 | `design.md` | the UI rules |
-| `contracts/` | wire contracts: `bridge.md` (page, core and shells), `ompx.md` (companion), `push.md`, `host-launch.md`, `session-writer.md`, `activity-stats.md` |
+| `contracts/` | wire contracts: `bridge.md` (page, core and shells), `ompx.md` (companion), `push.md`, `host-launch.md`, `session-writer.md`, `activity-stats.md`, `agent.md` (per-machine TUI sessions) |
 | `research/omp-surface.md` | RPC commands and frames, slash commands, CLI `--json`, approval frames, keybinding actions |
 | `research/companion-reach.md` | what a companion extension can reach in 18.3.1, API paths, what stays unreachable |
 | `research/integration-options.md` | RPC vs CLI vs files vs companion vs daemon, install paths |

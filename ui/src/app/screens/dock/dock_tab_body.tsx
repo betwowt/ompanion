@@ -32,12 +32,13 @@ export function DockTabBody(props: { readonly tab: DockTab }) {
   const sessions = useSessions();
   const machines = useMachines();
   const shell = useShell();
-  const session = createMemo(() => sessions.active());
+  const session = createMemo(() => (shell.selection().kind === "SessionSelection" ? sessions.active() : undefined));
   const machine = createMemo(() => {
+    const selection = shell.selection();
+    if (selection.kind === "TerminalSelection") return machines.byId(selection.machineId);
     const active = session();
     const own = active === undefined ? undefined : sessions.machineOf(active);
     if (own !== undefined) return own;
-    const selection = shell.selection();
     return selection.kind === "MachineSelection" ? machines.byId(selection.machineId) : undefined;
   });
 

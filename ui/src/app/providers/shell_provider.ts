@@ -9,12 +9,19 @@ export type ShellSelection =
   | { readonly kind: "UsageSelection" }
   | { readonly kind: "SettingsSelection" }
   /** The chat of `SessionsProvider.active`. */
-  | { readonly kind: "SessionSelection" };
+  | { readonly kind: "SessionSelection" }
+  /** The centre pane's terminal of a session (`SessionTerminals.current`). */
+  | { readonly kind: "TerminalSelection"; readonly machineId: string; readonly key: string; readonly title: string };
+
+export type TerminalSelection = Extract<ShellSelection, { readonly kind: "TerminalSelection" }>;
 
 export const homeSelection: ShellSelection = { kind: "HomeSelection" };
 
 export function shellSelectionEquals(a: ShellSelection, b: ShellSelection): boolean {
   if (a.kind === "MachineSelection" && b.kind === "MachineSelection") return a.machineId === b.machineId;
+  if (a.kind === "TerminalSelection" && b.kind === "TerminalSelection") {
+    return a.machineId === b.machineId && a.key === b.key;
+  }
   return a.kind === b.kind;
 }
 

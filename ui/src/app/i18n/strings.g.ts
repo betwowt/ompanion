@@ -401,6 +401,10 @@ export type Translations = {
       readonly failed: (args: { error: Param }) => string;
       readonly exited: (args: { code: Param }) => string;
       readonly exitedBySignal: string;
+      readonly agentSessions: string;
+      readonly newAgentSession: string;
+      readonly noAgentSessions: string;
+      readonly agentsFailed: (args: { error: Param }) => string;
     };
   };
   readonly sidebar: {
@@ -867,6 +871,11 @@ export type Translations = {
     readonly markRead: string;
     readonly newSession: string;
     readonly newSessionHere: string;
+    readonly viewTerminal: string;
+    readonly viewChat: string;
+    readonly switchNoFile: string;
+    readonly branches: (args: { n: Param }) => string;
+    readonly showBranches: (args: { n: Param }) => string;
     readonly newSessionOn: (args: { machine: Param }) => string;
     readonly none: string;
     readonly untitled: string;

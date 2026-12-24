@@ -4,9 +4,10 @@ import { type HostProbe, hostProbeScratchDirs } from "../../../core/host/probe";
 import { hostPath } from "../../../core/host/scripts";
 import type { RpcModel } from "../../../core/rpc/results";
 import type { HostLink } from "../../../core/transport/host_link";
-import { useSessions, useShell } from "../../app_state";
+import { useSessions, useSessionTerminals, useSettings, useShell } from "../../app_state";
 import { t } from "../../i18n/i18n";
 import type { Machine } from "../../models/machine";
+import { Prefs } from "../../providers/settings_provider";
 import { openAndShow } from "../../sessions/show_session";
 import { shortPath } from "../../utils/home_path";
 import { ActivityMark } from "../../widgets/activity_mark";
@@ -69,6 +70,8 @@ function NewSessionDialog(props: {
   readonly close: () => void;
 }) {
   const sessions = useSessions();
+  const terminals = useSessionTerminals();
+  const settings = useSettings();
   const shell = useShell();
   /** The session works in omp's temporary directory (`hostProbeScratchDirs`) instead of a project folder. */
   const [noFolder, setNoFolder] = createSignal(untrack(() => props.noFolder));
@@ -157,9 +160,16 @@ function NewSessionDialog(props: {
         return;
       }
       const selector = model()?.selector;
-      await openAndShow(sessions, shell, () =>
-        sessions.open(props.machine, { kind: "NewSession", cwd: where.cwd, model: selector }),
-      );
+      if (settings.get(Prefs.sessionView) === "chat") {
+        await openAndShow(sessions, shell, () =>
+          sessions.open(props.machine, { kind: "NewSession", cwd: where.cwd, model: selector }),
+        );
+      } else {
+        const opened = await terminals.openNew(props.machine, { cwd: where.cwd, model: selector });
+        if (opened !== undefined) {
+          shell.select({ kind: "TerminalSelection", machineId: props.machine.id, key: opened.key, title: opened.title });
+        }
+      }
       props.close();
     } catch (failure) {
       props.setCreating(false);
