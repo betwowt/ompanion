@@ -59,7 +59,12 @@ export async function listSessions(
   // Paths and headers repeat across files. Keep the plain listing on older WebViews and hosts without gzip.
   const compress = typeof DecompressionStream === "function";
   const result = hostProbeIsWindows(probe)
-    ? await runPowerShell(link, probe.commandShell, windowsSessionListScript(marker, sessionDirs, compress))
+    ? await runPowerShell(
+        link,
+        probe.commandShell,
+        windowsSessionListScript(marker, sessionDirs, compress),
+        probe.pwshPath,
+      )
     : await runPosixScript(link, posixSessionListScript(marker, sessionDirs, compress));
   const payload = scriptResultPayload(result, marker);
   if (!payload.startsWith("!")) return parseSessionList(payload);

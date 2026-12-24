@@ -36,7 +36,7 @@ export async function probeImageTools(
 ): Promise<ImageTools> {
   const marker = newMarker();
   const result = hostProbeIsWindows(probe)
-    ? await runPowerShell(link, probe.commandShell, windowsImageToolsScript(marker))
+    ? await runPowerShell(link, probe.commandShell, windowsImageToolsScript(marker), probe.pwshPath)
     : await runPosixScript(link, posixImageToolsScript(marker, options.locations ?? ffmpegLocations));
   return parseImageTools(scriptResultPayload(result, marker));
 }
@@ -149,7 +149,12 @@ export async function fetchHostImage(
   const marker = newMarker();
   const ffmpeg = original ? undefined : tools.ffmpeg;
   const result = hostProbeIsWindows(probe)
-    ? await runPowerShell(link, probe.commandShell, windowsImageScript(marker, path, { ffmpeg, webp: tools.webp }))
+    ? await runPowerShell(
+        link,
+        probe.commandShell,
+        windowsImageScript(marker, path, { ffmpeg, webp: tools.webp }),
+        probe.pwshPath,
+      )
     : await runPosixScript(link, posixImageScript(marker, path, { ffmpeg, webp: tools.webp }));
   const report = parseImageReport(scriptResultPayload(result, marker));
   const out = report.out;

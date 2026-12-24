@@ -100,4 +100,7 @@ test("Windows probe payloads parse, WOW64 architecture included", () => {
   // omp on Windows tries only ~\tmp before its temporary directory.
   expect(hostProbeScratchDirs(probe)).toEqual(["C:\\Users\\José\\tmp", "C:\\Users\\José\\AppData\\Local\\Temp"]);
   expect(hostProbeToJson(hostProbeFromJson(hostProbeToJson(probe)))).toEqual(hostProbeToJson(probe));
+  const withPwsh = { ...probe, pwshPath: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" };
+  expect(hostProbeToJson(hostProbeFromJson(hostProbeToJson(withPwsh)))).toEqual(hostProbeToJson(withPwsh));
+  expect(hostProbeFromJson(hostProbeToJson(withPwsh)).pwshPath).toBe("C:\\Program Files\\PowerShell\\7\\pwsh.exe");
 });

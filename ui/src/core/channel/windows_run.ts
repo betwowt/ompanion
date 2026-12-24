@@ -48,11 +48,15 @@ const encoder = new TextEncoder();
  * is a batch file runs in a cmd.exe of its own, so `pump.cmd`'s `BUN_BE_BUN` never reaches omp; omp's exit code comes
  * from the file `omp.cmd` writes, as a pipeline's `ERRORLEVEL` is the pump's. Once the pipeline ends, the pump's stderr
  * (`pump.log`) joins omp's in `err.log`, before the exit marker. `echo.` puts the exit marker on its own line even when
- * omp died mid-line.
+ * omp died mid-line. The feed runs under PowerShell 7 when available (`OMPANION_PWSH`, else `pwsh` on PATH), because
+ * endpoint policies can block Windows PowerShell started by the WMI-created cmd.exe; Windows PowerShell is the fallback.
  */
 export const windowsRunCmd =
   "@echo off\r\n" +
-  '"%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -NonInteractive ' +
+  'set "OMPANION_PS=%OMPANION_PWSH%"\r\n' +
+  'if not defined OMPANION_PS for /f "delims=" %%P in (\'where pwsh 2^>nul\') do set "OMPANION_PS=%%P"\r\n' +
+  'if not defined OMPANION_PS set "OMPANION_PS=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"\r\n' +
+  '"%OMPANION_PS%" -NoProfile -NonInteractive ' +
   '-ExecutionPolicy Bypass -File "%OMPANION_RUN%\\feed.ps1" | "%OMPANION_RUN%\\omp.cmd" | ' +
   '"%OMPANION_RUN%\\pump.cmd"\r\n' +
   'if exist "%OMPANION_RUN%\\pump.log" type "%OMPANION_RUN%\\pump.log" >> "%OMPANION_RUN%\\err.log"\r\n' +
@@ -139,17 +143,20 @@ export function windowsLaunchScript(
     log: string;
     limits: LogLimits;
     idleExitMs?: number;
+    pwsh?: string;
   },
 ): string {
   return `$m = ${psQuote(marker)}; $run = ${psQuote(options.dir)}; $cwd = ${psQuote(options.cwd)}; $omp = ${psQuote(options.omp)}
 $argline = ${psQuote(options.args.map(windowsArg).join(" "))}
 $bun = ${psQuote(options.bun)}; $log = ${psQuote(options.log)}; $pump = ${psQuote(pumpArguments(options.limits))}
 $idle = ${psQuote(options.idleExitMs === undefined ? "" : `${options.idleExitMs}`)}
+$pwsh = ${psQuote(options.pwsh ?? "")}
 $flags = [uint32]${createBreakawayFromJob}
 ${windowsLaunchBody}`;
 }
 
-const windowsLaunchBody = script`$vars = @(Get-ChildItem Env: | Where-Object { -not $_.Name.StartsWith('OMPANION_') } | ForEach-Object { $_.Name + '=' + $_.Value })
+const windowsLaunchBody = script`if (-not $pwsh) { $pwsh = @(Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction Ignore)[0].Source }
+$vars = @(Get-ChildItem Env: | Where-Object { -not $_.Name.StartsWith('OMPANION_') } | ForEach-Object { $_.Name + '=' + $_.Value })
 $vars += 'OMPANION_RUN=' + $run
 $vars += 'OMPANION_OMP=' + $omp
 $vars += 'OMPANION_ARGS=' + $argline
@@ -157,6 +164,7 @@ $vars += 'OMPANION_BUN=' + $bun
 $vars += 'OMPANION_LOG=' + $log
 $vars += 'OMPANION_PUMP=' + $pump
 if ($idle) { $vars += 'OMPANION_IDLE_EXIT_MS=' + $idle }
+if ($pwsh) { $vars += 'OMPANION_PWSH=' + $pwsh }
 $startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ CreateFlags = $flags; ShowWindow = [uint16]0; EnvironmentVariables = [string[]]$vars }
 $command = 'cmd.exe /d /v:off /s /c ""' + $run + '\run.cmd""'
 $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = $command; CurrentDirectory = $cwd; ProcessStartupInformation = $startup }
@@ -184,7 +192,7 @@ if (Test-Path -LiteralPath $root -PathType Container) {
   foreach ($d in Get-ChildItem -LiteralPath $root -Directory | Where-Object { -not $_.Name.StartsWith('.') }) {
     $dir = $d.FullName
     $omp = $procs | Where-Object { $_.Name -ne 'cmd.exe' -and $_.CommandLine.Contains($dir + '\overlay.yml') } | Select-Object -First 1
-    $feed = $procs | Where-Object { $_.Name -like 'powershell*' -and $_.CommandLine.Contains($dir + '\feed.ps1') } | Select-Object -First 1
+    $feed = $procs | Where-Object { ($_.Name -like 'powershell*' -or $_.Name -like 'pwsh*') -and $_.CommandLine.Contains($dir + '\feed.ps1') } | Select-Object -First 1
     $exit = $null
     $exitPath = Join-Path $dir 'exit'
     if (Test-Path -LiteralPath $exitPath -PathType Leaf) { $exit = ([System.IO.File]::ReadAllText($exitPath)).Trim() }
@@ -242,7 +250,12 @@ export function parseWindowsRunList(payload: string): DetachedRun[] {
 
 export async function listWindowsRuns(link: HostLink, probe: HostProbe): Promise<DetachedRun[]> {
   const marker = newMarker();
-  const result = await runPowerShell(link, probe.commandShell, windowsListScript(marker, runRoot(probe)));
+  const result = await runPowerShell(
+    link,
+    probe.commandShell,
+    windowsListScript(marker, runRoot(probe)),
+    probe.pwshPath,
+  );
   if (result.exit.code !== 0) throw scriptResultFailure(result, "listing runs failed");
   return parseWindowsRunList(scriptResultPayload(result, marker));
 }
@@ -305,7 +318,9 @@ export async function openWindowsRun(
           log: spec.tools.log,
           limits: spec.limits,
           idleExitMs: spec.idleExitMs,
+          pwsh: probe.pwshPath,
         }),
+        probe.pwshPath,
       );
       if (result.exit.code !== 0) throw scriptResultFailure(result, `launching omp in ${spec.cwd} failed`);
       const ompPid = parseIntStrict(scriptResultPayload(result, marker));
@@ -324,7 +339,11 @@ export function attachWindowsRun(
   run: DetachedRun,
   options: AttachOptions,
 ): Promise<RunChannel> {
-  return WindowsRunChannel.attach(link, toSftpPath(run.dir), { shell: probe.commandShell, ...options });
+  return WindowsRunChannel.attach(link, toSftpPath(run.dir), {
+    shell: probe.commandShell,
+    pwsh: probe.pwshPath,
+    ...options,
+  });
 }
 
 /**
@@ -338,7 +357,7 @@ export async function stopWindowsRun(
   options: { force: boolean; timeoutMs: number },
 ): Promise<number | undefined> {
   if (options.force) {
-    const result = await runPowerShell(link, probe.commandShell, windowsKillScript(run.dir));
+    const result = await runPowerShell(link, probe.commandShell, windowsKillScript(run.dir), probe.pwshPath);
     if (result.exit.code !== 0) throw scriptResultFailure(result, `terminating omp of run ${run.id} failed`);
   }
   const files = await link.files();
@@ -392,6 +411,7 @@ export async function recordWindowsRunSession(
         probe.commandShell,
         `$m = ${psQuote(marker)}; $run = ${psQuote(run.dir)}; $session = ${psQuote(options.session)}; ` +
           `$meta = ${psQuote(options.meta)}\n${windowsRecordBody}`,
+        probe.pwshPath,
       );
       if (result.exit.code !== 0) throw scriptResultFailure(result, `recording the session of run ${run.id} failed`);
       return scriptResultPayload(result, marker).trim() === "updated";

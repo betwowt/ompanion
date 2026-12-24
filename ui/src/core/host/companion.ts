@@ -16,7 +16,7 @@ import {
 } from "./scripts";
 import { writePart } from "./upload";
 
-type Remote = Pick<HostProbe, "os" | "commandShell" | "bunPath">;
+type Remote = Pick<HostProbe, "os" | "commandShell" | "bunPath" | "pwshPath">;
 
 interface Asset {
   readonly stem: string;
@@ -54,7 +54,12 @@ console.log('${marker}'+hits)`;
   const quote = windows ? psQuote : shQuote;
   const command = `${quote(remote.bunPath)} -e ${quote(js)} ${quote(hostPath(dir))}`;
   const result = windows
-    ? await runPowerShell(link, remote.commandShell, `$env:BUN_BE_BUN='1'\n& ${command}\nexit $LASTEXITCODE`)
+    ? await runPowerShell(
+        link,
+        remote.commandShell,
+        `$env:BUN_BE_BUN='1'\n& ${command}\nexit $LASTEXITCODE`,
+        remote.pwshPath,
+      )
     : await runPosixScript(link, `BUN_BE_BUN=1 exec ${command}\n`);
   if (result.exit.code !== 0) return undefined;
   return new RegExp(`^${marker}([01]{3})$`, "m").exec(result.stdout)?.[1];

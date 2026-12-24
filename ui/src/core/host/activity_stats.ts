@@ -453,7 +453,7 @@ export async function readActivityStats(
   const marker = newMarker();
   const source = `const input = ${JSON.stringify({ ...activityQueryToJson(query), marker })};\n${activityStatsScript}`;
   const result = hostProbeIsWindows(probe)
-    ? await runPowerShell(link, probe.commandShell, windowsScript(bun, marker, source))
+    ? await runPowerShell(link, probe.commandShell, windowsScript(bun, marker, source), probe.pwshPath)
     : await runPosixScript(link, [`bun=${shQuote(bun)}`, posixRun, source, posixEnd].join("\n"));
   if (result.exit.code !== 0) throw scriptResultFailure(result, "activity stats failed");
   return activityStatsFromJson(asJsonObject(JSON.parse(scriptResultPayload(result, marker)), "activity stats"));

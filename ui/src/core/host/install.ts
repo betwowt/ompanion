@@ -304,6 +304,7 @@ async function placeAsset(
             link,
             probe.commandShell,
             `New-Item -ItemType Directory -Force -Path ${psQuote(dir)} | Out-Null`,
+            probe.pwshPath,
           )
         : await runPosixScript(link, `mkdir -p ${shQuote(dir)}`);
       if (prepare.exit.code !== 0) throw scriptResultFailure(prepare, `cannot create ${dir}`);
@@ -325,7 +326,12 @@ async function placeAsset(
         throw error;
       }
       const result = windows
-        ? await runPowerShell(link, probe.commandShell, windowsPlaceScript(marker, upload, target, digest, version))
+        ? await runPowerShell(
+            link,
+            probe.commandShell,
+            windowsPlaceScript(marker, upload, target, digest, version),
+            probe.pwshPath,
+          )
         : await runPosixScript(link, posixPlaceScript(marker, upload, target, digest, version));
       if (result.exit.code !== 0) throw scriptResultFailure(result, `installing omp ${version} failed`);
       return scriptResultPayload(result, marker);
@@ -378,6 +384,7 @@ export async function updateOmp(link: HostLink, probe: HostProbe): Promise<strin
           "$env:PATH = (Split-Path -Parent $o) + ';' + $env:PATH\n" +
           "& $o update\n" +
           "exit $LASTEXITCODE\n",
+        probe.pwshPath,
       )
     : await runPosixScript(
         link,

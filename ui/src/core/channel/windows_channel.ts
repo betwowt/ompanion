@@ -21,6 +21,7 @@ export class WindowsRunChannel implements RunChannel {
   private constructor(
     private readonly link: HostLink,
     private readonly shell: CommandShell,
+    private readonly pwsh: string | undefined,
     readonly dir: string,
     private readonly log: LogFollower,
   ) {}
@@ -32,10 +33,10 @@ export class WindowsRunChannel implements RunChannel {
   static async attach(
     link: HostLink,
     dir: string,
-    options: AttachOptions & { shell: CommandShell },
+    options: AttachOptions & { shell: CommandShell; pwsh?: string },
   ): Promise<WindowsRunChannel> {
     const log = await LogFollower.start(link, options.shell, "poll", hostPath(dir), options);
-    return new WindowsRunChannel(link, options.shell, dir, log);
+    return new WindowsRunChannel(link, options.shell, options.pwsh, dir, log);
   }
 
   get offset(): number {
@@ -93,7 +94,12 @@ export class WindowsRunChannel implements RunChannel {
 
   private async startAppender(): Promise<RunAppender> {
     try {
-      const process = await startPowerShell(this.link, this.shell, windowsAppenderScript(hostPath(this.dir)));
+      const process = await startPowerShell(
+        this.link,
+        this.shell,
+        windowsAppenderScript(hostPath(this.dir)),
+        this.pwsh,
+      );
       return new RunAppender(process, this.dir, () => {
         this.appender = undefined;
       });

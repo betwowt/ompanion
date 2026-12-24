@@ -32,3 +32,14 @@ test("an encoded command that would not fit on a cmd.exe line is refused", () =>
   const over = powershellCommand("cmd", `-EncodedCommand ${encodePowerShell("x".repeat(size + 1))}`);
   expect(over.length).toBeGreaterThan(windowsCommandLineLimit);
 });
+
+test("an explicit PowerShell 7 program is quoted for each shell", () => {
+  const program = String.raw`C:\Program Files\PowerShell\7\pwsh.exe`;
+  const flags = "-NoProfile -NonInteractive -ExecutionPolicy Bypass";
+  expect(powershellCommand("cmd", "-File x", program)).toBe(`"${program}" ${flags} -File x`);
+  expect(powershellCommand("powershell", "-File x", program)).toBe(`& '${program}' ${flags} -File x`);
+  expect(powershellCommand("posix", "-File x", program)).toBe(`'${program}' ${flags} -File x`);
+  expect(encodedPowerShellCommand("cmd", "Write-Output 1", program)).toBe(
+    `"${program}" ${flags} -EncodedCommand ${encodePowerShell("Write-Output 1")}`,
+  );
+});

@@ -58,10 +58,21 @@ export function encodePowerShell(text: string): string {
 const powershellFlags = "-NoProfile -NonInteractive -ExecutionPolicy Bypass";
 
 /**
- * A command line that starts Windows PowerShell with [args], written for [shell]. Windows PowerShell is addressed
- * through `SystemRoot` where the shell can expand it, because some PATHs drop its directory.
+ * A command line that starts PowerShell with [args], written for [shell]. [program] is an explicit executable
+ * (PowerShell 7's `pwsh.exe`); without it Windows PowerShell is addressed through `SystemRoot` where the shell can
+ * expand it, because some PATHs drop its directory.
  */
-export function powershellCommand(shell: CommandShell, args: string): string {
+export function powershellCommand(shell: CommandShell, args: string, program?: string): string {
+  if (program !== undefined) {
+    switch (shell) {
+      case "cmd":
+        return `"${program}" ${powershellFlags} ${args}`;
+      case "powershell":
+        return `& ${psQuote(program)} ${powershellFlags} ${args}`;
+      case "posix":
+        return `${shQuote(program)} ${powershellFlags} ${args}`;
+    }
+  }
   switch (shell) {
     case "cmd":
       return `%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe ${powershellFlags} ${args}`;
@@ -73,8 +84,8 @@ export function powershellCommand(shell: CommandShell, args: string): string {
 }
 
 /** The `-EncodedCommand` form of [script] for [shell], or null when it would not fit on a cmd.exe line. */
-export function encodedPowerShellCommand(shell: CommandShell, text: string): string | null {
-  const command = powershellCommand(shell, `-EncodedCommand ${encodePowerShell(text)}`);
+export function encodedPowerShellCommand(shell: CommandShell, text: string, program?: string): string | null {
+  const command = powershellCommand(shell, `-EncodedCommand ${encodePowerShell(text)}`, program);
   return command.length <= windowsCommandLineLimit ? command : null;
 }
 
@@ -230,13 +241,19 @@ export async function finishProcess(
 }
 
 /**
- * Runs [script] with Windows PowerShell, after [powershellPreamble]. Scripts too long for a cmd.exe line are uploaded
- * to `~/.ompanion/tmp` as UTF-8 with a BOM (Windows PowerShell reads BOM-less files as ANSI) and run with `-File`;
- * under a POSIX default shell that command goes through `sh -s`, as [runPosixScript] explains.
+ * Runs [script] with PowerShell ([powershell], else Windows PowerShell), after [powershellPreamble]. Scripts too long
+ * for a cmd.exe line are uploaded to `~/.ompanion/tmp` as UTF-8 with a BOM (Windows PowerShell reads BOM-less files
+ * as ANSI) and run with `-File`; under a POSIX default shell that command goes through `sh -s`, as [runPosixScript]
+ * explains.
  */
-export async function runPowerShell(link: HostLink, shell: CommandShell, text: string): Promise<ScriptResult> {
+export async function runPowerShell(
+  link: HostLink,
+  shell: CommandShell,
+  text: string,
+  powershell?: string,
+): Promise<ScriptResult> {
   const full = `${powershellPreamble}${text}`;
-  const command = encodedPowerShellCommand(shell, full);
+  const command = encodedPowerShellCommand(shell, full, powershell);
   if (command !== null) return runCommand(link, command);
   const files = await link.files();
   try {
@@ -247,11 +264,11 @@ export async function runPowerShell(link: HostLink, shell: CommandShell, text: s
       const native = hostPath(path);
       switch (shell) {
         case "cmd":
-          return await runCommand(link, powershellCommand(shell, `-File "${native}"`));
+          return await runCommand(link, powershellCommand(shell, `-File "${native}"`, powershell));
         case "powershell":
-          return await runCommand(link, powershellCommand(shell, `-File ${psQuote(native)}`));
+          return await runCommand(link, powershellCommand(shell, `-File ${psQuote(native)}`, powershell));
         case "posix":
-          return await runPosixScript(link, powershellCommand(shell, `-File ${shQuote(native)}`));
+          return await runPosixScript(link, powershellCommand(shell, `-File ${shQuote(native)}`, powershell));
       }
     } finally {
       await files.remove(path);
@@ -262,11 +279,17 @@ export async function runPowerShell(link: HostLink, shell: CommandShell, text: s
 }
 
 /**
- * Starts [script] with Windows PowerShell, after [powershellPreamble], and leaves stdin to the script, which reads it
- * with `[Console]::OpenStandardInput()`. The script travels on the command line, so it must fit on one.
+ * Starts [script] with PowerShell ([powershell], else Windows PowerShell), after [powershellPreamble], and leaves
+ * stdin to the script, which reads it with `[Console]::OpenStandardInput()`. The script travels on the command line,
+ * so it must fit on one.
  */
-export async function startPowerShell(link: HostLink, shell: CommandShell, text: string): Promise<HostProcess> {
-  const command = encodedPowerShellCommand(shell, `${powershellPreamble}${text}`);
+export async function startPowerShell(
+  link: HostLink,
+  shell: CommandShell,
+  text: string,
+  powershell?: string,
+): Promise<HostProcess> {
+  const command = encodedPowerShellCommand(shell, `${powershellPreamble}${text}`, powershell);
   if (command === null) throw new RangeError("startPowerShell: the script does not fit on one command line");
   return link.exec(command);
 }

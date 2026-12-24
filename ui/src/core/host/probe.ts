@@ -94,6 +94,8 @@ export interface HostProbe {
 
   /** Windows only. */
   readonly powershellVersion?: string;
+  /** Absolute path of PowerShell 7 (`pwsh.exe`) when installed; Windows scripts prefer it to Windows PowerShell. */
+  readonly pwshPath?: string;
   readonly localAppData?: string;
   readonly sshdVersion?: string;
 }
@@ -127,6 +129,7 @@ export function hostProbeFromJson(value: unknown): HostProbe {
     curl: optBool(json, "curl"),
     wget: optBool(json, "wget"),
     powershellVersion: optString(json, "powershellVersion"),
+    pwshPath: optString(json, "pwshPath"),
     localAppData: optString(json, "localAppData"),
     sshdVersion: optString(json, "sshdVersion"),
   });
@@ -152,6 +155,7 @@ export function hostProbeToJson(probe: HostProbe): JsonObject {
     curl: probe.curl,
     wget: probe.wget,
     powershellVersion: probe.powershellVersion ?? null,
+    pwshPath: probe.pwshPath ?? null,
     localAppData: probe.localAppData ?? null,
     sshdVersion: probe.sshdVersion ?? null,
   };
@@ -220,7 +224,34 @@ export async function probeHost(
 async function probeWindows(link: HostLink, shell: CommandShell, searchSystemPaths: boolean): Promise<HostProbe> {
   const marker = newMarker();
   const result = await runPowerShell(link, shell, windowsProbeScript(marker, { searchSystemPaths }));
-  return parseWindowsProbe(scriptResultPayload(result, marker), shell);
+  const probe = parseWindowsProbe(scriptResultPayload(result, marker), shell);
+  const pwshPath = await probePwshPath(link, shell);
+  return pwshPath === undefined ? probe : { ...probe, pwshPath };
+}
+
+/**
+ * Finds PowerShell 7 on a Windows host ([HostProbe.pwshPath]). A second, small command keeps the first-contact probe
+ * within one cmd.exe line; when it fails the app stays on Windows PowerShell.
+ */
+async function probePwshPath(link: HostLink, shell: CommandShell): Promise<string | undefined> {
+  const marker = newMarker();
+  const script = [
+    "$p = @(Get-Command -Name 'pwsh.exe' -CommandType Application -ErrorAction Ignore)[0].Source",
+    `if (-not $p -and $env:ProgramFiles) { $c = Join-Path $env:ProgramFiles 'PowerShell\\7\\pwsh.exe'; ` +
+      "if (Test-Path -LiteralPath $c -PathType Leaf) { $p = $c } }",
+    `if (-not $p -and $env:LOCALAPPDATA) { $c = Join-Path $env:LOCALAPPDATA 'Microsoft\\WindowsApps\\pwsh.exe'; ` +
+      "if (Test-Path -LiteralPath $c -PathType Leaf) { $p = $c } }",
+    `[Console]::Out.Write(${psQuote(marker)} + ":begin\`n" + $p + "\`n" + ${psQuote(marker)} + ":end\`n")`,
+  ].join("\n");
+  try {
+    const result = await runPowerShell(link, shell, script);
+    if (result.exit.code !== 0) return undefined;
+    const payload = scriptResultPayload(result, marker).trim();
+    return payload === "" ? undefined : payload;
+  } catch {
+    // Detection is optional: without pwsh the host and its runs still use Windows PowerShell.
+    return undefined;
+  }
 }
 
 /**
